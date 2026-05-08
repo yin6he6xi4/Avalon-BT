@@ -1,0 +1,24 @@
+# Godot 4 specific
+.godot/
+*.uid
+
+# Import 快取
+.import/
+
+# 匯出結果
+export/
+*.exe
+*.apk
+*.aab
+*.ipa
+*.zip
+*.pck
+
+# 系統
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# IDE
+.vscode/
+.idea/
