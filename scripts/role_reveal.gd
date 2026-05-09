@@ -12,6 +12,9 @@ var _tts_lines:      Array = []   # TTS 版本台詞（句號分隔，無換行�
 var _tts_voice_id: String = ""
 var _tts_enabled:  bool   = true
 
+# Network (Member mode)
+var _my_player_index: int = -1
+
 # UI 節點 (Phase 1)
 var _pass_panel:   Control
 var _pass_label:   Label
@@ -35,7 +38,18 @@ func _ready() -> void:
 	_build_ceremony_ui()
 	_build_ceremony_script()
 	_init_tts()
-	_show_pass_screen()
+
+	if NetworkManager.is_member():
+		# Member: wait for role assignment from host, then show role directly
+		NetworkManager.role_assignment_received.connect(_on_role_assignment_received)
+		_pass_panel.visible     = false
+		_role_panel.visible     = false
+		_ceremony_panel.visible = false
+		var waiting_lbl := GameManager.make_label("等待主持人分配角色...", 22, Color(0.7, 0.7, 0.7))
+		waiting_lbl.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+		add_child(waiting_lbl)
+	else:
+		_show_pass_screen()
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_GO_BACK_REQUEST or what == NOTIFICATION_EXIT_TREE:
@@ -215,8 +229,36 @@ func _on_reveal() -> void:
 	_role_panel.visible = true
 
 func _on_confirm() -> void:
+	if NetworkManager.is_member():
+		# Member: send ready to host then wait
+		NetworkManager.send_member_ready(_my_player_index)
+		get_tree().change_scene_to_file("res://scenes/member_waiting.tscn")
+		return
 	_step += 1
 	_show_pass_screen()
+
+func _on_role_assignment_received(payload: Dictionary) -> void:
+	_my_player_index = payload.get("player_index", 0)
+	var role: String     = payload.get("role", "")
+	var team: String     = payload.get("team", "good")
+	var data: Dictionary = GameManager.ROLES.get(role, {})
+
+	# Update Member's local GameManager player record
+	if _my_player_index < GameManager.players.size():
+		GameManager.players[_my_player_index]["role"] = role
+		GameManager.players[_my_player_index]["team"] = team
+
+	_role_label.text = data.get("name_zh", role)
+	var is_good: bool = team == "good"
+	_role_team.text  = "正義方  ✦  藍隊" if is_good else "邪惡方  ✦  紅隊"
+	_role_team.add_theme_color_override("font_color",
+		GameManager.COLOR_GOOD if is_good else GameManager.COLOR_EVIL)
+	_role_info.text  = data.get("info", "")
+	_confirm_btn.text = "明白了"
+
+	_pass_panel.visible     = false
+	_role_panel.visible     = true
+	_ceremony_panel.visible = false
 
 # ── Phase 2 邏輯 ─────────────────────────────────────────────────────────────
 func _start_ceremony() -> void:

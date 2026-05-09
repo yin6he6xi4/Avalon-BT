@@ -4,6 +4,10 @@ extends Control
 
 var _member_step: int = 0   # 目前輪到隊伍中第幾位
 
+# Network
+var _my_player_index: int  = -1
+var _cards_received:  int  = 0
+
 # UI 節點
 var _pass_panel:    VBoxContainer
 var _pass_label:    Label
@@ -24,7 +28,32 @@ func _ready() -> void:
 	_build_pass_ui()
 	_build_card_ui()
 	_build_result_ui()
-	_show_pass()
+
+	if NetworkManager.is_host():
+		NetworkManager.send_game_state("mission")
+		NetworkManager.player_action_received.connect(_on_player_action_received)
+		_show_pass()
+	elif NetworkManager.is_member():
+		_my_player_index = get_meta("my_player_index", 0)
+		# Check if this device's player is on the mission team
+		if GameManager.current_team.has(_my_player_index):
+			_member_label.text = "%s 的選擇\n（只有你能看見）" % \
+				GameManager.players[_my_player_index]["name"] if \
+				_my_player_index < GameManager.players.size() else "你的選擇"
+			_pass_panel.visible   = false
+			_card_panel.visible   = true
+			_result_panel.visible = false
+		else:
+			# Not on mission team — wait for result
+			_pass_panel.visible   = false
+			_card_panel.visible   = false
+			_result_panel.visible = false
+			var waiting := GameManager.make_label("等待任務結果...", 22, Color(0.7, 0.7, 0.7))
+			waiting.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+			add_child(waiting)
+		NetworkManager.game_state_received.connect(_on_game_state_received)
+	else:
+		_show_pass()
 
 # ── 傳遞手機 ──────────────────────────────────────────────────────────────────
 func _build_pass_ui() -> void:
@@ -150,6 +179,13 @@ func _on_ready() -> void:
 	_card_panel.visible = true
 
 func _play_card(success: bool) -> void:
+	if NetworkManager.is_member():
+		NetworkManager.send_player_action(NetworkManager.ACTION_MISSION_CARD, { "success": success })
+		_card_panel.visible = false
+		var waiting := GameManager.make_label("等待任務結果...", 22, Color(0.7, 0.7, 0.7))
+		waiting.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+		add_child(waiting)
+		return
 	GameManager.submit_mission_card(success)
 	_member_step += 1
 	_show_pass()
@@ -200,9 +236,38 @@ func _make_style(color: Color) -> StyleBoxFlat:
 func _on_next() -> void:
 	var winner := GameManager.check_winner()
 	if winner == "evil":
+		if NetworkManager.is_host():
+			var final_roles: Array = []
+			for p in GameManager.players:
+				final_roles.append({ "name": p["name"], "role": p["role"], "team": p["team"] })
+			NetworkManager.send_game_end("evil", final_roles, -1)
 		GameManager.final_winner = "evil"
 		get_tree().change_scene_to_file("res://scenes/end_game.tscn")
 	elif winner == "assassination":
 		get_tree().change_scene_to_file("res://scenes/assassination.tscn")
 	else:
 		get_tree().change_scene_to_file("res://scenes/game_board.tscn")
+
+# Host: collect mission cards from Member devices
+func _on_player_action_received(_peer_id: String, action_type: String, data: Dictionary) -> void:
+	if action_type != NetworkManager.ACTION_MISSION_CARD:
+		return
+	var success: bool = data.get("success", true)
+	GameManager.submit_mission_card(success)
+	_cards_received += 1
+	if _cards_received >= GameManager.current_team.size():
+		NetworkManager.player_action_received.disconnect(_on_player_action_received)
+		_member_step = GameManager.current_team.size()
+		_show_result()
+
+# Member: navigate when host broadcasts mission result
+func _on_game_state_received(payload: Dictionary) -> void:
+	var phase: String = payload.get("phase", "")
+	if phase != "mission_result":
+		return
+	NetworkManager.game_state_received.disconnect(_on_game_state_received)
+	# Sync local state
+	GameManager.mission_results = payload.get("mission_results", GameManager.mission_results)
+	GameManager.current_round   = payload.get("current_round", GameManager.current_round)
+	GameManager.current_leader  = payload.get("current_leader", GameManager.current_leader)
+	get_tree().change_scene_to_file("res://scenes/member_waiting.tscn")

@@ -15,6 +15,9 @@ func _ready() -> void:
 	_build_ui()
 
 func _build_ui() -> void:
+	if NetworkManager.is_host():
+		NetworkManager.send_game_state("game_board")
+
 	var scroll := ScrollContainer.new()
 	scroll.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	scroll.offset_left   = 30

@@ -9,6 +9,10 @@ var _in_voting:  bool = false
 var _phase: String = "pass"
 var _last_approved: bool = false
 
+# Network
+var _my_player_index: int = -1   # Set by member_waiting via scene meta or stored externally
+var _votes_received: int  = 0
+
 # UI 節點
 var _pass_panel:   VBoxContainer
 var _pass_label:   Label
@@ -29,7 +33,23 @@ func _ready() -> void:
 	_build_pass_ui()
 	_build_vote_ui()
 	_build_result_ui()
-	_show_pass()
+
+	if NetworkManager.is_host():
+		NetworkManager.send_game_state("vote")
+		NetworkManager.player_action_received.connect(_on_player_action_received)
+		_show_pass()
+	elif NetworkManager.is_member():
+		# Member: show vote UI immediately for this player
+		_my_player_index = get_meta("my_player_index", 0)
+		_voter_label.text = "%s 的投票\n（只有你能看見，請誠實投票）" % \
+			GameManager.players[_my_player_index]["name"] if \
+			_my_player_index < GameManager.players.size() else "你的投票"
+		_pass_panel.visible   = false
+		_vote_panel.visible   = true
+		_result_panel.visible = false
+		NetworkManager.game_state_received.connect(_on_game_state_received)
+	else:
+		_show_pass()
 
 # ── 傳遞手機畫面 ──────────────────────────────────────────────────────────────
 func _build_pass_ui() -> void:
@@ -150,6 +170,16 @@ func _on_ready() -> void:
 	_vote_panel.visible = true
 
 func _cast_vote(approve: bool) -> void:
+	if NetworkManager.is_member():
+		NetworkManager.send_player_action(NetworkManager.ACTION_VOTE,
+			{ "player_index": _my_player_index, "approve": approve })
+		_vote_panel.visible = false
+		_pass_panel.visible = false
+		_result_panel.visible = false
+		var waiting := GameManager.make_label("等待所有玩家投票...", 22, Color(0.7, 0.7, 0.7))
+		waiting.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+		add_child(waiting)
+		return
 	GameManager.submit_vote(_voter_idx, approve)
 	_voter_idx += 1
 	_show_pass()
@@ -178,7 +208,38 @@ func _on_next() -> void:
 	if _last_approved:
 		get_tree().change_scene_to_file("res://scenes/mission.tscn")
 	elif GameManager.vote_fail_count >= 5:
+		if NetworkManager.is_host():
+			var final_roles: Array = []
+			for p in GameManager.players:
+				final_roles.append({ "name": p["name"], "role": p["role"], "team": p["team"] })
+			NetworkManager.send_game_end("evil", final_roles, -1)
 		GameManager.final_winner = "evil"
 		get_tree().change_scene_to_file("res://scenes/end_game.tscn")
 	else:
 		get_tree().change_scene_to_file("res://scenes/game_board.tscn")
+
+# Host: collect votes arriving from Member devices
+func _on_player_action_received(_peer_id: String, action_type: String, data: Dictionary) -> void:
+	if action_type != NetworkManager.ACTION_VOTE:
+		return
+	var player_idx: int = data.get("player_index", -1)
+	var approve: bool   = data.get("approve", false)
+	if player_idx >= 0:
+		GameManager.submit_vote(player_idx, approve)
+		_votes_received += 1
+		if _votes_received >= GameManager.player_count:
+			NetworkManager.player_action_received.disconnect(_on_player_action_received)
+			_voter_idx = GameManager.player_count
+			_show_result()
+
+# Member: apply game state update (vote_result phase) to show result
+func _on_game_state_received(payload: Dictionary) -> void:
+	var phase: String = payload.get("phase", "")
+	if phase != "vote_result":
+		return
+	NetworkManager.game_state_received.disconnect(_on_game_state_received)
+	# Sync Member's local GameManager state from payload
+	GameManager.vote_fail_count = payload.get("vote_fail_count", GameManager.vote_fail_count)
+	GameManager.current_leader  = payload.get("current_leader", GameManager.current_leader)
+	# Show a simple result message then navigate
+	get_tree().change_scene_to_file("res://scenes/member_waiting.tscn")

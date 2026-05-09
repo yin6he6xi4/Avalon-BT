@@ -7,8 +7,16 @@ var _target_btns: Array = []
 var _confirm_btn: Button
 var _target_lbl: Label
 
+# Network
+var _my_player_index: int = -1
+
 func _ready() -> void:
 	GameManager.make_bg(self)
+
+	if NetworkManager.is_host():
+		NetworkManager.send_game_state("assassination")
+		NetworkManager.player_action_received.connect(_on_player_action_received)
+
 	_build_ui()
 
 func _build_ui() -> void:
@@ -118,5 +126,25 @@ func _on_target_selected(player_idx: int, selected: bool, source_btn: Button) ->
 		_confirm_btn.disabled = true
 
 func _on_confirm() -> void:
+	if NetworkManager.is_member():
+		NetworkManager.send_player_action(NetworkManager.ACTION_ASSASSINATE,
+			{ "target_index": _selected_target })
+		_confirm_btn.disabled = true
+		_target_lbl.text = "等待主持人確認..."
+		return
+
 	var winner := GameManager.resolve_assassination(_selected_target)
+	if NetworkManager.is_host():
+		var final_roles: Array = []
+		for p in GameManager.players:
+			final_roles.append({ "name": p["name"], "role": p["role"], "team": p["team"] })
+		NetworkManager.send_game_end(winner, final_roles, _selected_target)
 	get_tree().change_scene_to_file("res://scenes/end_game.tscn")
+
+# Host: receive assassination choice from the Assassin's Member device
+func _on_player_action_received(_peer_id: String, action_type: String, data: Dictionary) -> void:
+	if action_type != NetworkManager.ACTION_ASSASSINATE:
+		return
+	NetworkManager.player_action_received.disconnect(_on_player_action_received)
+	_selected_target = data.get("target_index", -1)
+	_on_confirm()

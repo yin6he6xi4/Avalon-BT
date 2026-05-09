@@ -11,6 +11,10 @@ func _ready() -> void:
 	_needed = GameManager.get_mission_size()
 	_build_ui()
 
+	if NetworkManager.is_host():
+		NetworkManager.send_game_state("team_select")
+		NetworkManager.player_action_received.connect(_on_player_action_received)
+
 func _build_ui() -> void:
 	var vbox := VBoxContainer.new()
 	vbox.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -101,8 +105,21 @@ func _on_player_toggled(idx: int, selected: bool) -> void:
 	_confirm_btn.disabled = (_selected.size() != _needed)
 
 func _on_confirm() -> void:
+	if NetworkManager.is_member():
+		NetworkManager.send_player_action(NetworkManager.ACTION_TEAM_SELECT, { "team": _selected })
+		get_tree().change_scene_to_file("res://scenes/member_waiting.tscn")
+		return
 	GameManager.set_team(_selected)
 	get_tree().change_scene_to_file("res://scenes/vote.tscn")
 
 func _on_back() -> void:
 	get_tree().change_scene_to_file("res://scenes/game_board.tscn")
+
+func _on_player_action_received(_peer_id: String, action_type: String, data: Dictionary) -> void:
+	if action_type != NetworkManager.ACTION_TEAM_SELECT:
+		return
+	var team: Array = data.get("team", [])
+	GameManager.set_team(team)
+	NetworkManager.player_action_received.disconnect(_on_player_action_received)
+	NetworkManager.send_game_state("vote")
+	get_tree().change_scene_to_file("res://scenes/vote.tscn")

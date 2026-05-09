@@ -8,6 +8,10 @@
 
 config_version=5
 
+[android]
+
+modules=""
+
 [application]
 
 config/name="阿瓦隆 Avalon"
@@ -18,12 +22,19 @@ config/icon="res://icon.svg"
 [autoload]
 
 GameManager="*res://autoload/GameManager.gd"
+BLEAdapter="*res://autoload/BLEAdapter.gd"
+NetworkManager="*res://autoload/NetworkManager.gd"
 
 [display]
 
 window/size/viewport_width=720
 window/size/viewport_height=1280
 
+[permissions]
+
+custom_permissions=PackedStringArray("android.permission.BLUETOOTH", "android.permission.BLUETOOTH_ADMIN", "android.permission.BLUETOOTH_CONNECT", "android.permission.BLUETOOTH_SCAN", "android.permission.ACCESS_FINE_LOCATION")
+
 [rendering]
 
 rendering_device/driver.windows="d3d12"
+textures/vram_compression/import_etc2_astc=true

@@ -49,10 +49,28 @@ func _ready() -> void:
 		16, Color(0.65, 0.65, 0.65))
 	vbox.add_child(role_info)
 
+	vbox.add_child(GameManager.make_separator())
+
+	# 網路模式說明
+	var net_lbl := GameManager.make_label("── 多裝置模式 ──", 16, Color(0.5, 0.5, 0.5))
+	vbox.add_child(net_lbl)
+
+	# 加入遊戲（Member）
+	var member_btn := GameManager.make_button("加入遊戲 (Member)", GameManager.COLOR_PANEL)
+	member_btn.custom_minimum_size = Vector2(500, 60)
+	member_btn.pressed.connect(_on_join_game)
+	vbox.add_child(member_btn)
+
 func _on_5p() -> void:
+	NetworkManager.start_as_host()
 	GameManager.player_count = 5
 	get_tree().change_scene_to_file("res://scenes/lobby.tscn")
 
 func _on_6p() -> void:
+	NetworkManager.start_as_host()
 	GameManager.player_count = 6
 	get_tree().change_scene_to_file("res://scenes/lobby.tscn")
+
+func _on_join_game() -> void:
+	NetworkManager.start_as_member()
+	get_tree().change_scene_to_file("res://scenes/member_lobby.tscn")

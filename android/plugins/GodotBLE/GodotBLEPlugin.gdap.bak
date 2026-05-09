@@ -1,0 +1,9 @@
+[config]
+name="GodotBLE"
+binary_type="local"
+binary="GodotBLEPlugin.aar"
+
+[dependencies]
+local=[]
+remote=[]
+custom_maven_repos=[]
